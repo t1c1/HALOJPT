@@ -1,6 +1,7 @@
 """Local Bluetooth transport for Brilliant Labs Halo."""
 import asyncio
 import json
+import sys
 from bleak import BleakClient, BleakScanner
 import halo_voice
 
@@ -20,8 +21,20 @@ def receive(_, data):
     else: replies.put_nowait(packet)
 
 async def scan():
-    found = await BleakScanner.discover(timeout=5, return_adv=True)
-    devices.clear()
+    # macOS can hold a peripheral connection while the device stops advertising.
+    scanner = BleakScanner()
+    async with scanner:
+        await asyncio.sleep(6)
+        found = scanner.discovered_devices_and_advertisement_data.copy()
+        devices.clear()
+        if sys.platform == "darwin":
+            from CoreBluetooth import CBUUID
+            from bleak.backends.device import BLEDevice
+            manager = scanner._backend._manager
+            for peripheral in manager.central_manager.retrieveConnectedPeripheralsWithServices_([CBUUID.UUIDWithString_(SERVICE)]):
+                key = str(peripheral.identifier().UUIDString())
+                name = peripheral.name() or "Halo"
+                devices[key] = (BLEDevice(key, name, (peripheral, manager)), name)
     for key, (device, adv) in found.items():
         name = adv.local_name or device.name or ""
         if name.lower().startswith("halo") or SERVICE in (adv.service_uuids or []):
