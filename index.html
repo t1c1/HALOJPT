@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HALOJPT</title><link rel="stylesheet" href="/style.css"></head>
+<body><main><header><h1>HALOJPT</h1><p id="account" role="status">Checking local sign-in…</p></header>
+<section><h2>Your glasses</h2><button id="scan">Find Halo glasses</button> <select id="devices" aria-label="Choose your glasses" hidden></select> <button id="connect" hidden>Connect</button> <button id="disconnect" hidden>Disconnect</button><p id="device" role="status"></p></section>
+<section><h2>Conversation</h2><button id="camera">Take a Halo photo</button> <label class="upload">Open JPEG<input id="file" type="file" accept="image/jpeg"></label>
+<img id="preview" alt="Photo selected for this conversation" hidden><button id="remove" hidden>Remove photo</button>
+<label for="question">Ask a question</label><textarea id="question" rows="3" maxlength="3000" placeholder="What would you like to know?"></textarea>
+<label for="engine">Voice transcription</label><select id="engine"><option value="local">On this computer</option><option value="openai" disabled>OpenAI audio API</option></select> <button id="record">Transcribe eight seconds from Halo</button><p id="voice-help"></p>
+<details><summary>Talk by tapping the glasses</summary>
+<p>Each tap records one eight-second question. Answers use this conversation and the currently selected photo. End the session to release the button.</p>
+<label><input type="checkbox" id="aloud"> Speak answers through this computer’s audio output</label>
+<button id="chat">Start tap conversation</button> <button id="end-chat" hidden>End tap conversation</button><p id="chat-state" role="status"></p></details>
+<div class="actions"><button id="ask" class="primary">Ask</button> <button id="describe">Describe photo</button> <button id="translate">Translate to English</button></div>
+<p id="state" role="status"></p><div id="turns" aria-live="polite"></div>
+<div class="actions"><button id="lens" hidden>Read on Halo</button> <button id="next" hidden>Next page</button> <button id="speak" hidden>Speak answer on this computer</button> <button id="reset">New conversation</button></div></section>
+</main><script type="module" src="/app.js"></script></body></html>
