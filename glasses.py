@@ -1,6 +1,8 @@
 """Local Bluetooth transport for Brilliant Labs Halo."""
 import asyncio
 import json
+from pathlib import Path
+from contextlib import asynccontextmanager
 import sys
 from bleak import BleakClient, BleakScanner
 import halo_voice
@@ -52,7 +54,11 @@ async def connect(key):
         await link.write_gatt_char(TX, b"\x03", response=True)
         await asyncio.sleep(.25)
         client = link
-        return await lua("print(frame.FIRMWARE_VERSION)")
+        version = await lua("print(frame.FIRMWARE_VERSION)")
+        for command in json.loads((Path(__file__).parent/"shared/hud.json").read_text()):
+            await execute(command)
+        await hud("idle")
+        return version
     except BaseException:
         await link.disconnect()
         client = None
@@ -70,7 +76,11 @@ async def lua(command):
     while not replies.empty():
         replies.get_nowait()
     await client.write_gatt_char(TX, command.encode(), response=True)
-    return (await asyncio.wait_for(replies.get(), 5)).decode().strip()
+    async with asyncio.timeout(6):
+        while True:
+            reply = (await replies.get()).decode().strip()
+            if reply:
+                return reply
 
 
 async def execute(command):
@@ -89,7 +99,7 @@ async def photo(quality):
         async with asyncio.timeout(10):
             while await lua("print(frame.camera.image_ready())") != "true":
                 await asyncio.sleep(.1)
-        length = min(200, (int(await lua("print(frame.bluetooth.max_length())")) - 4) // 2)
+        length = min(200, (int(float(await lua("print(frame.bluetooth.max_length())"))) - 4) // 2)
         if length < 1:
             raise ValueError("Invalid Bluetooth packet size")
         data = bytearray()
@@ -109,11 +119,39 @@ async def photo(quality):
 
 
 
+def connected():
+    return bool(client and client.is_connected)
+
+async def hud(state):
+    if connected():
+        await execute(f'Hj.show("{state}")')
+
+@asynccontextmanager
+async def indicator(state):
+    if not connected():
+        yield
+        return
+    await hud(state)
+    # Wait for the current BLE acknowledgement before issuing the next command.
+    finished = asyncio.Event()
+    async def ticking():
+        while not finished.is_set():
+            try: await asyncio.wait_for(finished.wait(), .55)
+            except TimeoutError: await execute("Hj.tick()")
+    timer = asyncio.create_task(ticking()) if state=="process" else None
+    try:
+        yield
+    finally:
+        finished.set()
+        if timer: await timer
+        if connected(): await hud("idle")
+
 async def display(lines):
     if not isinstance(lines,list) or len(lines)>7 or any(not isinstance(x,str) or len(x)>8 or not x.isascii() or not x.isprintable() for x in lines):
         raise ValueError("Invalid display page.")
     await execute("frame.display.power_save(false)")
     await execute("frame.display.clear(0)")
     await execute("frame.display.set_font(0,8,1)")
+    await hud("answer" if lines else "idle")
     for i, line in enumerate(lines):
-        await execute(f"frame.display.text({json.dumps(line)},100,{56+i*8},0xFFFFFF)")
+        await execute(f"frame.display.text({json.dumps(line)},100,{68+i*8},0xFFFFFF)")

@@ -1,0 +1,18 @@
+[
+  "Hj={d=frame.display,p=0,b=-1}",
+  "Hj.dot=function(x,y,c) Hj.d.rect(x,y,2,2,c,true) end",
+  "Hj.icons={}",
+  "Hj.icons.idle=string.char(0,0,2,4,72,48,0,0)",
+  "Hj.icons.listen=string.char(24,60,60,60,66,66,60,24)",
+  "Hj.icons.photo=string.char(56,255,129,153,165,153,129,255)",
+  "Hj.icons.answer=string.char(254,130,186,130,186,130,238,48)",
+  "Hj.icons.process=string.char(0,60,102,66,66,102,60,0)",
+  "Hj.x={109,112,114,115,116,115,114,112,109,106,104,103,102,103,104,106}",
+  "Hj.y={52,53,54,56,59,62,64,65,66,65,64,62,59,56,54,53}",
+  "Hj.bat=function() local ok,b=pcall(frame.battery_level);Hj.b=ok and math.floor(tonumber(b)+0.5) or -1 end",
+  "Hj.ring=function() for i=1,16 do Hj.dot(Hj.x[i],Hj.y[i],(i<=math.ceil(Hj.b*0.16)) and 0x70FFC0 or 0x555555) end end",
+  "Hj.num=function() Hj.d.set_font(0,8,1);Hj.d.text(Hj.b>=0 and string.format(\"%d\",Hj.b)..\"%\" or \"?\",120,55,0xFFFFFF) end",
+  "Hj.icon=function(s) Hj.d.bitmap(153,55,8,2,0,Hj.icons[s]) end",
+  "Hj.tick=function() local i=Hj.p%8; Hj.p=Hj.p+1;Hj.d.rect(151,52,13,14,0,true);Hj.icon(\"process\");Hj.dot(157+math.floor(5*math.sin(i*0.785)),59-math.floor(5*math.cos(i*0.785)),0x70FFC0) end",
+  "Hj.show=function(s) Hj.d.power_save(false);Hj.d.rect(98,49,68,19,0,true);Hj.bat();Hj.ring();Hj.num();Hj.icon(s) end"
+]

@@ -17,6 +17,9 @@ function controls() {
     for (const id of ["scan","connect","disconnect","camera","file","remove","question","record","ask","describe","translate","reset","lens","next"]) el(id).disabled=busy;
     el("chat").disabled=busy || !connected || !signedIn || chatting;
     el("end-chat").hidden=!chatting;
+    el("sample").disabled=busy || !connected;
+    el("halo-speak").hidden=!connected || !turns.length;
+    el("halo-speak").disabled=busy;
     el("camera").disabled ||= !connected;
     el("record").disabled ||= !connected;
     el("ask").disabled ||= !signedIn;
@@ -50,7 +53,7 @@ async function ask(question, active=()=>true) {
     title.textContent=question; text.textContent=answer; article.append(title,text); el("turns").append(article);
     el("question").value=""; el("state").textContent=""; pages=speechPages(answer); page=-1;
     if(connected) await display(0);
-    if(chatting && el("aloud").checked && window.speechSynthesis) speakAnswer();
+    if(chatting && connected && el("aloud").checked) await speakHalo(answer);
 }
 async function display(i) {
     if (!pages[i]) return;
@@ -91,6 +94,18 @@ try {
     el("account").textContent=signedIn?"Signed in with ChatGPT through Codex on this computer.":"Run codex login, choose Sign in with ChatGPT, then reload.";
     el("voice-help").textContent=s.cloudVoice?"Local transcription downloads a speech model on first use. OpenAI audio transcription uses your separately billed API key.":"Local transcription downloads a speech model on first use. Audio stays on this computer. Press Ask to send the reviewed text.";
 } catch(e){el("account").textContent=e.message;} controls();
+
+setInterval(async()=>{
+    if(busy || chatting || document.hidden)return;
+    try {
+        const status=await api("tap-status");
+        if(connected!==status.connected){
+            connected=status.connected;
+            el("device").textContent=connected?"Halo connected.":"Disconnected.";
+            controls();
+        }
+    } catch {}
+},3000);
 
 async function arm(activeGeneration) {
     const token=crypto.randomUUID().replaceAll("-","");
@@ -136,3 +151,15 @@ setInterval(async()=>{
     }catch(e){await endChat();el("state").textContent=e.message;}
     finally{polling=false;if(captured)busy=false;controls();}
 },700);
+
+async function speakHalo(text) {
+    // Keep each synthesis request bounded, including long multi-paragraph answers.
+    for(const part of text.match(/[\s\S]{1,1500}(?:\s|$)|[\s\S]{1,1500}/g)||[]) {
+        const result=await api("speak",{text:part,clarity:el("clarity").checked});
+        el("state").textContent="Played on Halo at "+result.volume+"% volume."+
+            (result.rejectedBytes===undefined?"":(" Rejected bytes: "+result.rejectedBytes+
+            ". Failed PCM bytes: "+result.failedBytes+". Amplifier errors: "+result.ampErrors+"."));
+    }
+}
+bind("sample",()=>speakHalo("Halo speaker check. The next train leaves from platform three."));
+bind("halo-speak",()=>speakHalo(turns.at(-1).answer));

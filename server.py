@@ -15,6 +15,7 @@ from aiohttp import web, ClientSession, FormData, ClientTimeout
 import assistant_access
 import glasses
 import halo_voice
+import speaker
 
 ROOT = Path(__file__).resolve().parent
 PORT = 4191
@@ -47,7 +48,9 @@ async def api(request):
             photo=base64.b64decode(body.get("photo",""),validate=True)
             if photo and (len(photo)>2*1024*1024 or not photo.startswith(b"\xff\xd8\xff") or not photo.endswith(b"\xff\xd9")): raise ValueError("Choose a JPEG under 2 MB.")
             if model.locked(): raise ValueError("An answer is in progress.")
-            async with model: result={"answer":await assistant_access.answer(q.strip(),history,photo)}
+            if radio.locked(): raise ValueError("The glasses are busy.")
+            async with model, radio, glasses.indicator("process"):
+                result={"answer":await assistant_access.answer(q.strip(),history,photo)}
         else:
             if radio.locked(): raise ValueError("The glasses are busy.")
             async with radio:
@@ -61,31 +64,40 @@ async def api(request):
                     await glasses.execute("frame.button.single(function() frame.button.single(nil);print('LENS_TAP:"+token+"') end)")
                     result={}
                 elif op=="disarm": await glasses.execute("frame.button.single(nil)"); result={}
-                elif op=="photo": result={"photo":base64.b64encode(await glasses.photo("HIGH")).decode()}
+                elif op=="photo":
+                    async with glasses.indicator("photo"): result={"photo":base64.b64encode(await glasses.photo("HIGH")).decode()}
+                elif op=="battery":
+                    result={"percent":round(float(await glasses.lua("print(frame.battery_level())")))}
+                elif op=="speak":
+                    result=await speaker.play(body.get("text"),body.get("clarity") is not False)
+                elif op=="idle":
+                    await glasses.hud("idle"); result={}
                 elif op=="display": await glasses.display(body.get("lines")); result={}
                 elif op=="voice":
                     key=os.getenv("OPENAI_API_KEY")
                     cloud = body.get("engine") == "openai"
                     if cloud and not key: raise ValueError("Set your own OPENAI_API_KEY for cloud transcription.")
-                    audio=await halo_voice.record(glasses.client,glasses.TX,glasses.execute,glasses.replies)
-                    if not cloud:
-                        proc = await asyncio.create_subprocess_exec(shutil.which("uv") or "uv", "run","--python","3.12","--locked","--script",str(ROOT/"local_voice.py"),
-                            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
-                        try:
-                            output, _ = await asyncio.wait_for(proc.communicate(audio),300)
-                        finally:
-                            if proc.returncode is None:
-                                proc.kill()
-                                await proc.wait()
-                        if proc.returncode: raise ValueError("Local transcription failed. Check the launcher for model download or installation errors.")
-                        return web.json_response({"text":output.decode().strip()}, headers={"Cache-Control":"no-store"})
-                    form=FormData()
-                    form.add_field("model","gpt-4o-mini-transcribe")
-                    form.add_field("file",audio,filename="question.wav",content_type="audio/wav")
-                    async with ClientSession(timeout=ClientTimeout(total=45)) as session:
-                        async with session.post("https://api.openai.com/v1/audio/transcriptions",headers={"Authorization":"Bearer "+key},data=form) as response:
-                            if response.status!=200: raise ValueError(f"Transcription returned HTTP {response.status}. Check API access and billing.")
-                            result={"text":(await response.json())["text"]}
+                    async with glasses.indicator("listen"):
+                        audio=await halo_voice.record(glasses.client,glasses.TX,glasses.execute,glasses.replies)
+                    async with glasses.indicator("process"):
+                        if not cloud:
+                            proc = await asyncio.create_subprocess_exec(shutil.which("uv") or "uv", "run","--python","3.12","--locked","--script",str(ROOT/"local_voice.py"),
+                                stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
+                            try:
+                                output, _ = await asyncio.wait_for(proc.communicate(audio),300)
+                            finally:
+                                if proc.returncode is None:
+                                    proc.kill()
+                                    await proc.wait()
+                            if proc.returncode: raise ValueError("Local transcription failed. Check the launcher for model download or installation errors.")
+                            return web.json_response({"text":output.decode().strip()}, headers={"Cache-Control":"no-store"})
+                        form=FormData()
+                        form.add_field("model","gpt-4o-mini-transcribe")
+                        form.add_field("file",audio,filename="question.wav",content_type="audio/wav")
+                        async with ClientSession(timeout=ClientTimeout(total=45)) as session:
+                            async with session.post("https://api.openai.com/v1/audio/transcriptions",headers={"Authorization":"Bearer "+key},data=form) as response:
+                                if response.status!=200: raise ValueError(f"Transcription returned HTTP {response.status}. Check API access and billing.")
+                                result={"text":(await response.json())["text"]}
                 else: raise web.HTTPNotFound()
         return web.json_response(result,headers={"Cache-Control":"no-store"})
     except web.HTTPException: raise
